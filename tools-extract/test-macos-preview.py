@@ -79,6 +79,9 @@ with tempfile.TemporaryDirectory(prefix='bazaar-mac-test-') as folder:
     before = {name: sha(cache / name) for name in files}
     result = run(['--paths'], env)
     assert str(cache) in result and 'найдено' in result, result
+    ui = subprocess.run([str(binary)], input=f'6\n{cache}\n\n3\n0\n', env=env,
+                        capture_output=True, text=True, encoding='utf-8', timeout=120)
+    assert ui.returncode == 0 and 'Выбран кэш:' in ui.stdout and str(cache) in ui.stdout, ui.stdout
     run(['--check', '--cache-path', str(cache)], env)
     assert before == {name: sha(cache / name) for name in files}
     assert not (cache / 'translations/ru-RU.bytes').exists()

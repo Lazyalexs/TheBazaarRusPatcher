@@ -196,6 +196,7 @@ while (true)
     Console.WriteLine("3. Показать найденные пути");
     Console.WriteLine("4. Проверить встроенный патч");
     Console.WriteLine("5. Проверить изменения без установки");
+    if (OperatingSystem.IsMacOS()) Console.WriteLine("6. Указать папку кэша вручную");
     Console.WriteLine("0. Выход");
     Console.WriteLine();
     Console.Write("Выбор: ");
@@ -220,6 +221,28 @@ while (true)
             break;
         case "5":
             CheckAll();
+            Pause();
+            break;
+        case "6" when OperatingSystem.IsMacOS():
+            Console.Write("Перетащите папку кэша в окно или вставьте путь: ");
+            var selected = Console.ReadLine()?.Trim().Trim('"', '\'');
+            try
+            {
+                // Terminal drag-and-drop may escape spaces with a backslash.
+                if (selected is not null) selected = selected.Replace("\\ ", " ");
+                var full = string.IsNullOrWhiteSpace(selected) ? "" : Path.GetFullPath(selected);
+                if (!LooksLikeGameCache(full) || full.Split(Path.DirectorySeparatorChar).Any(part => part.EndsWith(".app", StringComparison.OrdinalIgnoreCase)))
+                    Console.WriteLine("Папка не похожа на пользовательский кэш The Bazaar.");
+                else
+                {
+                    explicitCachePath = full;
+                    Console.WriteLine($"Выбран кэш: {full}");
+                }
+            }
+            catch (Exception ex) when (ex is ArgumentException or IOException or NotSupportedException)
+            {
+                Console.WriteLine("Не удалось прочитать путь к кэшу.");
+            }
             Pause();
             break;
         case "0":
