@@ -1,0 +1,55 @@
+name: macOS preview
+
+on:
+  push:
+    branches: [codex/macos-preview]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: ${{ matrix.rid }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            rid: osx-arm64
+          - runner: macos-15-intel
+            rid: osx-x64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Publish self-contained binary
+        run: |
+          dotnet publish TheBazaarRusPatcher.csproj -c Release -r '${{ matrix.rid }}' --self-contained true \
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true \
+            -p:IncludeNativeLibrariesForSelfExtract=true -o out/publish
+          codesign --force --sign - out/publish/TheBazaarRusPatcher
+          codesign --verify --verbose=2 out/publish/TheBazaarRusPatcher
+      - name: Exercise preview on macOS
+        run: |
+          out/publish/TheBazaarRusPatcher --verify-patch
+          python3 tools-extract/test-macos-preview.py out/publish/TheBazaarRusPatcher
+      - name: Package preview
+        run: |
+          mkdir -p out/package
+          cp out/publish/TheBazaarRusPatcher out/package/
+          cp macos/*.command macos/*.txt out/package/
+          chmod 755 out/package/TheBazaarRusPatcher out/package/*.command
+          cd out/package
+          zip -qr '../TheBazaarRusPatcher-${{ matrix.rid }}-preview.zip' .
+          cd ..
+          shasum -a 256 'TheBazaarRusPatcher-${{ matrix.rid }}-preview.zip' > 'SHA256-${{ matrix.rid }}.txt'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-preview-${{ matrix.rid }}
+          path: |
+            out/TheBazaarRusPatcher-${{ matrix.rid }}-preview.zip
+            out/SHA256-${{ matrix.rid }}.txt
+          if-no-files-found: error

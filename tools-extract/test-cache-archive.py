@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory(prefix='cache-regression-', dir=WORK) as folder
     substitutions = {
         'var cacheRoot = Path.Combine(localLow, "Tempo Storm", "The Bazaar", "prod", "cache");':
             'var cacheRoot = Environment.GetEnvironmentVariable("BAZAAR_TEST_CACHE")!;',
-        'var steamStreamingAssets = FindSteamStreamingAssets().ToList();':
+        'var steamStreamingAssets = OperatingSystem.IsMacOS() ? new List<string>() : FindSteamStreamingAssets().ToList();':
             'var steamStreamingAssets = new List<string>();',
         'var cacheRoots = FindCacheRoots().ToList();':
             'var cacheRoots = new List<string> { cacheRoot };',

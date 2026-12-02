@@ -30,7 +30,7 @@ string[] dataJsonFileNames =
 ];
 
 Console.OutputEncoding = System.Text.Encoding.UTF8;
-Console.Title = AppName;
+if (OperatingSystem.IsWindows()) Console.Title = AppName;
 
 var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
 var localLow = Path.Combine(
@@ -39,6 +39,13 @@ var localLow = Path.Combine(
     "LocalLow");
 
 var cacheRoot = Path.Combine(localLow, "Tempo Storm", "The Bazaar", "prod", "cache");
+var macCacheRoots = new[]
+{
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "Tempo Storm", "The Bazaar"),
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "unity.Tempo Storm.The Bazaar"),
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Application Support", "com.TempoStorm.TheBazaar"),
+    Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "Caches", "unity.Tempo Storm.The Bazaar")
+};
 var launcherStreamingAssets = Path.Combine(
     appData,
     "Tempo Launcher - Beta",
@@ -53,7 +60,8 @@ var glossary = LoadGlossary();
 patch = LoadPatch(OverridePatchResourceName, patch);
 patch = PatchCatalog.Normalize(patch, glossary.Normalize);
 #endif
-var steamStreamingAssets = FindSteamStreamingAssets().ToList();
+// macOS beta touches user caches only; signed .app bundles remain untouched.
+var steamStreamingAssets = OperatingSystem.IsMacOS() ? new List<string>() : FindSteamStreamingAssets().ToList();
 #if STEAM_ONLY
 var steamOnly = true;
 var tempoOnly = false;
@@ -93,8 +101,28 @@ var updateManifests = args.Any(a => a.Equals("--update-manifest", StringComparis
 //   --game-path "<path>"   or   --game-path=<path>
 //   --steam-path "<path>"  or   --steam-path=<path>   (alias)
 string? explicitGamePath = ExtractValueArg(args, new[] { "--game-path", "--steam-path" });
+string? explicitCachePath = ExtractValueArg(args, new[] { "--cache-path" });
+if (!string.IsNullOrWhiteSpace(explicitCachePath))
+{
+    explicitCachePath = Path.GetFullPath(explicitCachePath.Trim().Trim('"'));
+    if (!LooksLikeGameCache(explicitCachePath))
+    {
+        Console.WriteLine("--cache-path: папка не похожа на кэш The Bazaar (не найдены игровые данные).");
+        return;
+    }
+    if (OperatingSystem.IsMacOS() && explicitCachePath.Split(Path.DirectorySeparatorChar).Any(part => part.EndsWith(".app", StringComparison.OrdinalIgnoreCase)))
+    {
+        Console.WriteLine("--cache-path: папка внутри .app не поддерживается; выберите пользовательский кэш.");
+        return;
+    }
+}
 if (!string.IsNullOrWhiteSpace(explicitGamePath))
 {
+    if (OperatingSystem.IsMacOS())
+    {
+        Console.WriteLine("На macOS предварительная версия работает только с пользовательским кэшем; используйте --cache-path.");
+        return;
+    }
     explicitGamePath = explicitGamePath.Trim().Trim('"');
     if (!Directory.Exists(explicitGamePath))
     {
@@ -225,6 +253,13 @@ void InstallOrCheck(bool dryRun)
     var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
     var targets = GetInstallTargets().Where(t => Directory.Exists(t.Root)).ToList();
 
+    if (!dryRun && OperatingSystem.IsMacOS() && explicitCachePath is null && targets.Count > 1)
+    {
+        Console.WriteLine("Найдено несколько игровых кэшей. Сначала проверьте пути и выберите нужный через --cache-path.");
+        foreach (var target in targets) Console.WriteLine($"  {target.Root}");
+        return;
+    }
+
     if (targets.Count == 0)
     {
         Console.WriteLine("Не найдено ни одного пути для установки.");
@@ -287,6 +322,7 @@ bool EnsureGameClosed()
             try
             {
                 return p.ProcessName.Equals("TheBazaar", StringComparison.OrdinalIgnoreCase)
+                    || p.ProcessName.Equals("The Bazaar", StringComparison.OrdinalIgnoreCase)
                     || p.ProcessName.StartsWith("Tempo Launcher", StringComparison.OrdinalIgnoreCase)
                     || p.ProcessName.Equals("tempo-launcher-beta", StringComparison.OrdinalIgnoreCase);
             }
@@ -330,6 +366,13 @@ bool ConfirmDisclaimer()
 
 void PatchCache(string root, string stamp, bool dryRun)
 {
+    if (OperatingSystem.IsMacOS() && !dryRun)
+    {
+        // Verify both databases before changing any user files; a bad ZIP must
+        // not leave the cache half-installed.
+        PatchGameDataDatabaseIfPresent(root, stamp, dryRun: true);
+        PatchCachedGameDataArchiveIfPresent(root, stamp, dryRun: true);
+    }
     PatchTranslationDatabases(root, stamp, dryRun);
     PatchDataJsonFiles(root, stamp, dryRun);
     PatchGameDataDatabaseIfPresent(root, stamp, dryRun);
@@ -633,6 +676,28 @@ Dictionary<string, (string Tag, string Keyword)> GameDataTooltips()
     // never resolves a translation here. Instead we overlay an explicit
     // {Id -> {Tag, Keyword}} map shipped as gamedata-tooltips.json.
     var tooltipTranslations = GameDataTooltips();
+    const string oldRageEnglish = "Reach 100 Rage to become Enraged, removing Slow and Freeze from your items. When Enraged, your item cooldowns are reduced by 10%";
+    const string newRageEnglish = "Reach 100 Rage to become Enraged, removing Slow and Freeze from your items";
+    const string oldRageRussian = "Достигнув 100 ярости, вы впадаете в ярость: с ваших предметов снимаются замедление и заморозка. Пока вы в ярости, время восстановления предметов сокращено на 10%";
+    bool? hasNewRageData = null;
+    bool HasNewRageData()
+    {
+        if (hasNewRageData.HasValue) return hasNewRageData.Value;
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cards'";
+        if (cmd.ExecuteScalar() is null)
+        {
+            hasNewRageData = false;
+            return false;
+        }
+        // This Integrated HUD key was introduced alongside the Rage change.
+        // It remains in the JSON even when a previous patcher translated Text.
+        cmd.CommandText = "SELECT 1 FROM cards WHERE instr(CAST(Data AS TEXT), $key) > 0 LIMIT 1";
+        cmd.Parameters.AddWithValue("$key", "a8166ff410a2ea23fc4638faffbb7a4c");
+        hasNewRageData = cmd.ExecuteScalar() is not null;
+        return hasNewRageData.Value;
+    }
     if (tooltipTranslations.Count > 0)
     {
         using (var existsCmd = connection.CreateCommand())
@@ -685,11 +750,26 @@ Dictionary<string, (string Tag, string Keyword)> GameDataTooltips()
                         if (entry.TryGetPropertyValue("Keyword", out var kwNode)
                             && kwNode is not null
                             && kwNode.GetValueKind() == JsonValueKind.String
-                            && ru.Keyword.Length > 0
-                            && kwNode.GetValue<string>() != ru.Keyword)
+                            && ru.Keyword.Length > 0)
                         {
-                            entry["Keyword"] = ru.Keyword;
-                            rowChanged++;
+                            var current = kwNode.GetValue<string>();
+                            var translated = ru.Keyword;
+                            if (prop.Key == "Rage")
+                            {
+                                // The base effect changed in 20.3. Avoid applying
+                                // the newer wording to a still-cached older database.
+                                if (current == oldRageEnglish)
+                                    translated = oldRageRussian;
+                                else if (current == oldRageRussian)
+                                    translated = HasNewRageData() ? ru.Keyword : oldRageRussian;
+                                else if (current != newRageEnglish && current != ru.Keyword)
+                                    continue; // Unknown future wording: do not overwrite it.
+                            }
+                            if (current != translated)
+                            {
+                                entry["Keyword"] = translated;
+                                rowChanged++;
+                            }
                         }
                     }
 
@@ -834,12 +914,14 @@ void PatchTranslationDatabases(string root, string stamp, bool dryRun)
             continue;
         }
 
-        if (!dryRun)
+        if (!dryRun && !(OperatingSystem.IsMacOS() && willCreateRuDb && string.Equals(fileName, "ru-RU.bytes", StringComparison.OrdinalIgnoreCase)))
         {
             BackupExistingFile(root, dbPath, stamp);
         }
 
         var changed = PatchTranslationDatabase(dbPath, dryRun);
+        if (!dryRun && OperatingSystem.IsMacOS() && willCreateRuDb && string.Equals(fileName, "ru-RU.bytes", StringComparison.OrdinalIgnoreCase))
+            RecordCreatedTranslation(root, dbPath, stamp);
         Console.WriteLine(dryRun
             ? $"  {fileName}: will update strings {changed:N0}"
             : $"  {fileName}: updated strings {changed:N0}");
@@ -861,6 +943,7 @@ bool EnsureTranslationDatabase(string root, string ruDbPath, string stamp, bool 
 
     BackupExistingFile(root, ruDbPath, stamp);
     CreateTranslationDatabase(ruDbPath);
+    if (OperatingSystem.IsMacOS()) RecordCreatedTranslation(root, ruDbPath, stamp);
     Console.WriteLine("  ru-RU.bytes: создана база перевода");
     return true;
 }
@@ -1456,6 +1539,7 @@ void UpdateManifestNode(JsonNode node, string fileName, string md5, ref bool cha
 
 void RestoreAll()
 {
+    if (OperatingSystem.IsMacOS() && !EnsureGameClosed()) return;
     var targets = GetInstallTargets().Where(t => Directory.Exists(t.Root)).ToList();
 
     if (targets.Count == 0)
@@ -1491,15 +1575,49 @@ void RestoreAll()
         foreach (var backupFile in Directory.EnumerateFiles(latest, "*", SearchOption.AllDirectories))
         {
             var relative = Path.GetRelativePath(latest, backupFile);
+            if (relative == ".rus-created-translation.json") continue;
             var destination = Path.Combine(target.Root, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
             File.Copy(backupFile, destination, overwrite: true);
             Console.WriteLine($"  RESTORE {relative}");
         }
+        if (OperatingSystem.IsMacOS()) RestoreCreatedTranslation(target.Root, latest);
     }
 
     Console.WriteLine();
     Console.WriteLine("Восстановление завершено.");
+}
+
+void RecordCreatedTranslation(string root, string path, string stamp)
+{
+    var backup = Path.Combine(root, BackupDirName, stamp);
+    Directory.CreateDirectory(backup);
+    var digest = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+    File.WriteAllText(Path.Combine(backup, ".rus-created-translation.json"),
+        JsonSerializer.Serialize(new Dictionary<string, string> { ["sha256"] = digest }));
+}
+
+void RestoreCreatedTranslation(string root, string backup)
+{
+    var marker = Path.Combine(backup, ".rus-created-translation.json");
+    var path = Path.Combine(root, "translations", "ru-RU.bytes");
+    if (!File.Exists(marker) || !File.Exists(path)) return;
+    try
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(marker));
+        var expected = doc.RootElement.GetProperty("sha256").GetString();
+        var actual = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
+        if (expected == actual)
+        {
+            File.Delete(path);
+            Console.WriteLine("  RESTORE: удалена созданная патчером база ru-RU.bytes");
+        }
+        else Console.WriteLine("  ru-RU.bytes изменилась после установки и сохранена.");
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or KeyNotFoundException or InvalidOperationException)
+    {
+        Console.WriteLine("  Не удалось проверить созданную базу ru-RU.bytes; она сохранена.");
+    }
 }
 
 void PrintTargets()
@@ -1526,21 +1644,26 @@ void VerifyPatch()
 
 IEnumerable<InstallTarget> GetInstallTargets()
 {
+    if (!string.IsNullOrWhiteSpace(explicitCachePath))
+    {
+        yield return new InstallTarget("Указанный кэш", explicitCachePath, TargetKind.Cache);
+        yield break;
+    }
     var cacheRoots = FindCacheRoots().ToList();
     if (cacheRoots.Count == 0)
     {
-        cacheRoots.Add(cacheRoot);
+        cacheRoots.Add(OperatingSystem.IsMacOS() ? Path.Combine(macCacheRoots[0], "prod", "cache") : cacheRoot);
     }
 
     foreach (var cachePath in cacheRoots)
     {
-        var name = string.Equals(cachePath, cacheRoot, StringComparison.OrdinalIgnoreCase)
+        var name = OperatingSystem.IsMacOS() ? "Кэш macOS" : string.Equals(cachePath, cacheRoot, StringComparison.OrdinalIgnoreCase)
             ? "Общий кэш LocalLow"
             : "Кэш LocalLow";
         yield return new InstallTarget(name, cachePath, TargetKind.Cache);
     }
 
-    if (!steamOnly && Directory.Exists(launcherStreamingAssets))
+    if (!OperatingSystem.IsMacOS() && !steamOnly && Directory.Exists(launcherStreamingAssets))
     {
         yield return new InstallTarget("Tempo Launcher", launcherStreamingAssets, TargetKind.StreamingAssets);
     }
@@ -1557,6 +1680,24 @@ IEnumerable<InstallTarget> GetInstallTargets()
 IEnumerable<string> FindCacheRoots()
 {
     var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    if (OperatingSystem.IsMacOS())
+    {
+        foreach (var gameRoot in macCacheRoots)
+        {
+            if (!Directory.Exists(gameRoot)) continue;
+            IEnumerable<string> directories;
+            try { directories = Directory.GetDirectories(gameRoot, "cache", SearchOption.AllDirectories); }
+            catch (IOException) { continue; }
+            catch (UnauthorizedAccessException) { continue; }
+            foreach (var candidate in directories.Prepend(gameRoot))
+            {
+                if (IsIgnoredCachePath(candidate) || !LooksLikeGameCache(candidate)) continue;
+                var fullPath = Path.GetFullPath(candidate);
+                if (seen.Add(fullPath)) yield return fullPath;
+            }
+        }
+        yield break;
+    }
     if (Directory.Exists(cacheRoot) && seen.Add(Path.GetFullPath(cacheRoot)))
     {
         yield return cacheRoot;
@@ -1597,7 +1738,9 @@ IEnumerable<string> FindCacheRoots()
 bool LooksLikeGameCache(string path)
 {
     return Directory.Exists(path)
-        && (File.Exists(Path.Combine(path, "manifest.json"))
+        && (File.Exists(Path.Combine(path, "GameData.db"))
+            || File.Exists(Path.Combine(path, "GameData.db.zip"))
+            || File.Exists(Path.Combine(path, "manifest.json"))
             || File.Exists(Path.Combine(path, "cards.json"))
             || Directory.Exists(Path.Combine(path, "translations")));
 }
