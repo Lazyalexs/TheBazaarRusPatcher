@@ -43,7 +43,8 @@ jobs:
           cp macos/*.command macos/*.txt out/package/
           chmod 755 out/package/TheBazaarRusPatcher out/package/*.command
           cd out/package
-          zip -qr '../TheBazaarRusPatcher-${{ matrix.rid }}-preview.zip' .
+          python3 -m zipfile -c '../TheBazaarRusPatcher-${{ matrix.rid }}-preview.zip' ./*
+          python3 -c 'import zipfile; z=zipfile.ZipFile("../TheBazaarRusPatcher-${{ matrix.rid }}-preview.zip"); assert z.testzip() is None; assert all((x.external_attr >> 16) & 0o111 for x in z.infolist() if x.filename.endswith(".command") or x.filename == "TheBazaarRusPatcher"); assert all(x.flag_bits & 0x800 for x in z.infolist() if not x.filename.isascii())'
           cd ..
           shasum -a 256 'TheBazaarRusPatcher-${{ matrix.rid }}-preview.zip' > 'SHA256-${{ matrix.rid }}.txt'
       - uses: actions/upload-artifact@v4
