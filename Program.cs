@@ -278,7 +278,7 @@ void InstallOrCheck(bool dryRun)
 
     if (!dryRun && OperatingSystem.IsMacOS() && explicitCachePath is null && targets.Count > 1)
     {
-        Console.WriteLine("Найдено несколько игровых кэшей. Сначала проверьте пути и выберите нужный через --cache-path.");
+        Console.WriteLine("Найдено несколько игровых кэшей. Сначала проверьте пути и выберите нужный через пункт 6 или --cache-path.");
         foreach (var target in targets) Console.WriteLine($"  {target.Root}");
         return;
     }
@@ -1564,6 +1564,13 @@ void RestoreAll()
 {
     if (OperatingSystem.IsMacOS() && !EnsureGameClosed()) return;
     var targets = GetInstallTargets().Where(t => Directory.Exists(t.Root)).ToList();
+
+    if (OperatingSystem.IsMacOS() && explicitCachePath is null && targets.Count > 1)
+    {
+        Console.WriteLine("Найдено несколько игровых кэшей. Укажите нужный через пункт 6 или --cache-path.");
+        foreach (var target in targets) Console.WriteLine($"  {target.Root}");
+        return;
+    }
 
     if (targets.Count == 0)
     {

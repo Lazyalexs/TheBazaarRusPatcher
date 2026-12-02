@@ -115,6 +115,8 @@ with tempfile.TemporaryDirectory(prefix='bazaar-mac-test-') as folder:
     make_cache(second)
     result = run(['--install', '--yes'], env)
     assert 'несколько игровых кэшей' in result and before['GameData.db'] == sha(cache / 'GameData.db')
+    result = run(['--restore', '--yes'], env)
+    assert 'несколько игровых кэшей' in result and before['GameData.db'] == sha(cache / 'GameData.db')
     print('PASS: ambiguous automatic discovery does not install', flush=True)
 
     broken = work / 'broken-cache'
