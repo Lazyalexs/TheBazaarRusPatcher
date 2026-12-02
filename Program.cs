@@ -201,7 +201,9 @@ while (true)
     Console.WriteLine();
     Console.Write("Выбор: ");
 
-    switch (Console.ReadLine()?.Trim())
+    var menuInput = Console.ReadLine();
+    if (menuInput is null) return;
+    switch (menuInput.Trim())
     {
         case "1":
             InstallAll();
