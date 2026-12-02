@@ -633,6 +633,28 @@ Dictionary<string, (string Tag, string Keyword)> GameDataTooltips()
     // never resolves a translation here. Instead we overlay an explicit
     // {Id -> {Tag, Keyword}} map shipped as gamedata-tooltips.json.
     var tooltipTranslations = GameDataTooltips();
+    const string oldRageEnglish = "Reach 100 Rage to become Enraged, removing Slow and Freeze from your items. When Enraged, your item cooldowns are reduced by 10%";
+    const string newRageEnglish = "Reach 100 Rage to become Enraged, removing Slow and Freeze from your items";
+    const string oldRageRussian = "Достигнув 100 ярости, вы впадаете в ярость: с ваших предметов снимаются замедление и заморозка. Пока вы в ярости, время восстановления предметов сокращено на 10%";
+    bool? hasNewRageData = null;
+    bool HasNewRageData()
+    {
+        if (hasNewRageData.HasValue) return hasNewRageData.Value;
+        using var cmd = connection.CreateCommand();
+        cmd.Transaction = transaction;
+        cmd.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='cards'";
+        if (cmd.ExecuteScalar() is null)
+        {
+            hasNewRageData = false;
+            return false;
+        }
+        // This Integrated HUD key was introduced alongside the Rage change.
+        // It remains in the JSON even when a previous patcher translated Text.
+        cmd.CommandText = "SELECT 1 FROM cards WHERE instr(CAST(Data AS TEXT), $key) > 0 LIMIT 1";
+        cmd.Parameters.AddWithValue("$key", "a8166ff410a2ea23fc4638faffbb7a4c");
+        hasNewRageData = cmd.ExecuteScalar() is not null;
+        return hasNewRageData.Value;
+    }
     if (tooltipTranslations.Count > 0)
     {
         using (var existsCmd = connection.CreateCommand())
@@ -685,11 +707,26 @@ Dictionary<string, (string Tag, string Keyword)> GameDataTooltips()
                         if (entry.TryGetPropertyValue("Keyword", out var kwNode)
                             && kwNode is not null
                             && kwNode.GetValueKind() == JsonValueKind.String
-                            && ru.Keyword.Length > 0
-                            && kwNode.GetValue<string>() != ru.Keyword)
+                            && ru.Keyword.Length > 0)
                         {
-                            entry["Keyword"] = ru.Keyword;
-                            rowChanged++;
+                            var current = kwNode.GetValue<string>();
+                            var translated = ru.Keyword;
+                            if (prop.Key == "Rage")
+                            {
+                                // The base effect changed in 20.3. Avoid applying
+                                // the newer wording to a still-cached older database.
+                                if (current == oldRageEnglish)
+                                    translated = oldRageRussian;
+                                else if (current == oldRageRussian)
+                                    translated = HasNewRageData() ? ru.Keyword : oldRageRussian;
+                                else if (current != newRageEnglish && current != ru.Keyword)
+                                    continue; // Unknown future wording: do not overwrite it.
+                            }
+                            if (current != translated)
+                            {
+                                entry["Keyword"] = translated;
+                                rowChanged++;
+                            }
                         }
                     }
 

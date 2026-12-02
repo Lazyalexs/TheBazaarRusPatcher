@@ -4,26 +4,29 @@
 
 ## Скачать свежую версию
 
-**[v0.7.7 — обновление перевода и исправление запуска](https://github.com/Lazyalexs/TheBazaarRusPatcher/releases/tag/v0.7.7)**.
+**Windows: [v0.7.8 — обновление перевода](https://github.com/Lazyalexs/TheBazaarRusPatcher/releases/tag/v0.7.8)** — стабильная версия.
 
 | Ваша версия игры | Скачать патчер |
 |---|---|
-| Steam | [TheBazaarRusPatcher-Steam.exe](https://github.com/Lazyalexs/TheBazaarRusPatcher/releases/download/v0.7.7/TheBazaarRusPatcher-Steam.exe) |
-| Tempo Launcher | [TheBazaarRusPatcher-Tempo.exe](https://github.com/Lazyalexs/TheBazaarRusPatcher/releases/download/v0.7.7/TheBazaarRusPatcher-Tempo.exe) |
+| Steam | [TheBazaarRusPatcher-Steam.exe](https://github.com/Lazyalexs/TheBazaarRusPatcher/releases/download/v0.7.8/TheBazaarRusPatcher-Steam.exe) |
+| Tempo Launcher | [TheBazaarRusPatcher-Tempo.exe](https://github.com/Lazyalexs/TheBazaarRusPatcher/releases/download/v0.7.8/TheBazaarRusPatcher-Tempo.exe) |
 
-Сведения о составе и изменениях версии — в [описании релиза](docs/releases/v0.7.7.md).
+**macOS:** [предварительная версия для Apple Silicon и Intel](https://github.com/Lazyalexs/TheBazaarRusPatcher/releases/tag/v0.7.8-macos-preview.1). Она проверена на тестовых данных, но ещё не проверена в самой игре на Mac. Инструкция находится внутри архивов.
 
-[Все релизы](https://github.com/Lazyalexs/TheBazaarRusPatcher/releases) · [Изменения этой версии](docs/releases/v0.7.7.md) · [Discord: помощь и обратная связь](https://discord.gg/FH8z7D3xe7)
+Сведения о Windows-версии — в [описании релиза](docs/releases/v0.7.8.md).
+
+[Все релизы](https://github.com/Lazyalexs/TheBazaarRusPatcher/releases) · [Изменения этой версии](docs/releases/v0.7.8.md) · [Discord: помощь и обратная связь](https://discord.gg/FH8z7D3xe7)
 
 ## Состояние перевода
 
-В патч включено 17 643 записи перевода. Версия 0.7.7 добавляет 251 запись для обновлённых игровых данных и уточняет описания предметов. Вычитка продолжается; отдельные игровые механики и интерфейс требуют дополнительной проверки.
+В патч включено 17 843 записи перевода. Версия 0.7.8 добавляет 199 игровых строк и перевод для одной кнопки интерфейса, а также обновляет подсказку ярости. Вычитка продолжается; игровые механики и интерфейс требуют дополнительной проверки.
 
 **Известные ограничения:**
 
 - Пункт «Русский» может отсутствовать: игра обновляет список доступных языков с сервера, перезаписывая локальное изменение. Повторная установка не гарантирует устранение этой проблемы.
 - Обновления игры могут перезаписать изменённые файлы. Служебные DEBUG/шаблонные строки не переводятся как обычный игровой контент.
 - Некоторые новые подписи интерфейса и подписи мода BazaarPlusPlus ещё остаются на английском языке.
+- В новых описаниях остаются вопросы к отдельным игровым механикам; полная смысловая проверка ещё не завершена.
 
 ## Установка
 
